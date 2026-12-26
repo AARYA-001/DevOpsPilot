@@ -8,8 +8,7 @@ import pandas as pd
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import BadRequest
 
-from devopspilot.train import FEATURE_COLUMNS
-from devopspilot.validate_data import RANGE_RULES
+from devopspilot.validate_data import FEATURE_COLUMNS, RANGE_RULES
 
 DEFAULT_MODEL_PATH = Path("artifacts/devopspilot_model.joblib")
 DEFAULT_METADATA_PATH = Path("artifacts/metadata.json")
