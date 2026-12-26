@@ -1,0 +1,80 @@
+name: PR Risk Advice
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-risk-advice-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  pr-score:
+    name: Advice-only PR risk score (6 features)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out pull request merge ref
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.lock.txt
+
+      - name: Create virtual environment
+        run: python -m venv .venv
+
+      - name: Install locked dependencies
+        run: .venv/bin/python -m pip install --requirement requirements.lock.txt
+
+      - name: Generate and validate synthetic baseline dataset
+        run: |
+          make data
+          make validate-data
+
+      - name: Collect test failures and coverage (even on failure)
+        continue-on-error: true
+        run: |
+          mkdir -p reports/ci
+          PYTHONPATH=src .venv/bin/pytest \
+            --junitxml=reports/ci/junit.xml \
+            --cov=devopspilot \
+            --cov-report=xml:reports/ci/coverage.xml
+
+      - name: Score pull request (advice only)
+        if: always()
+        env:
+          SERVICE_NAME: ${{ github.event.repository.name }}
+        run: |
+          mkdir -p reports/ci
+          BASE_SHA="$(git rev-parse HEAD^1)"
+          HEAD_SHA="$(git rev-parse HEAD^2)"
+          PYTHONPATH=src .venv/bin/python -m devopspilot.pr_score \
+            --base-sha "${BASE_SHA}" \
+            --head-sha "${HEAD_SHA}" \
+            --junit-xml reports/ci/junit.xml \
+            --coverage-xml reports/ci/coverage.xml \
+            --service-name "${SERVICE_NAME}" \
+            --output-json reports/ci/pr-risk.json \
+            --summary-file "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload PR risk advice report
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: pr-risk-advice-${{ github.sha }}
+          path: reports/ci/pr-risk.json
+          if-no-files-found: warn
+          retention-days: 7

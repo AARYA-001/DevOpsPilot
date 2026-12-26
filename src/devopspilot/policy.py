@@ -5,6 +5,7 @@ from typing import Any
 # Server-side list, so a caller cannot declare its own service non-critical.
 # Replace these example names with real ones. True means critical.
 SERVICES = {
+    "devopspilot": False,
     "payment-service": True,
     "auth-service": True,
     "docs-site": False,
