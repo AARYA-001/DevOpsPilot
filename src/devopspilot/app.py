@@ -8,6 +8,8 @@ import pandas as pd
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import BadRequest
 
+from devopspilot.explain import explain_prediction
+from devopspilot.policy import decide
 from devopspilot.validate_data import FEATURE_COLUMNS, RANGE_RULES
 
 DEFAULT_MODEL_PATH = Path("artifacts/devopspilot_model.joblib")
@@ -15,6 +17,9 @@ DEFAULT_METADATA_PATH = Path("artifacts/metadata.json")
 
 FLOAT_FEATURES = {"test_coverage_percent"}
 INTEGER_FEATURES = set(FEATURE_COLUMNS) - FLOAT_FEATURES
+# Optional so that callers written for model 1.0.0 keep working.
+OPTIONAL_FEATURE_DEFAULTS = {"dependency_edits": 0}
+MAX_SERVICE_NAME_LENGTH = 100
 
 
 def error_response(
@@ -76,10 +81,11 @@ def load_runtime(
             )
 
         decision_threshold = float(metadata["decision_threshold"])
+        high_risk_threshold = float(metadata["high_risk_threshold"])
 
-        if not 0.0 <= decision_threshold <= 1.0:
+        if not 0.0 <= decision_threshold <= high_risk_threshold <= 1.0:
             raise ValueError(
-                "Decision threshold is outside the valid probability range."
+                "Risk thresholds are outside the valid ordered probability range."
             )
 
         return {
@@ -102,11 +108,12 @@ def validate_prediction_payload(
     payload: dict[str, Any],
 ):
     received_fields = set(payload)
-    required_fields = set(FEATURE_COLUMNS)
+    required_fields = set(FEATURE_COLUMNS) - set(OPTIONAL_FEATURE_DEFAULTS)
+    allowed_fields = set(FEATURE_COLUMNS) | {"service_name"}
 
     missing_fields = sorted(required_fields - received_fields)
 
-    unexpected_fields = sorted(received_fields - required_fields)
+    unexpected_fields = sorted(received_fields - allowed_fields)
 
     if missing_fields:
         return None, error_response(
@@ -132,7 +139,10 @@ def validate_prediction_payload(
     field_errors: dict[str, str] = {}
 
     for feature_name in FEATURE_COLUMNS:
-        value = payload[feature_name]
+        value = payload.get(
+            feature_name,
+            OPTIONAL_FEATURE_DEFAULTS.get(feature_name),
+        )
 
         if isinstance(value, bool):
             field_errors[feature_name] = "Boolean values are not accepted."
@@ -166,6 +176,19 @@ def validate_prediction_payload(
 
         normalized[feature_name] = normalized_value
 
+    if "service_name" in payload:
+        name = payload["service_name"]
+
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or len(name) > MAX_SERVICE_NAME_LENGTH
+        ):
+            field_errors["service_name"] = (
+                "A non-empty string of at most "
+                f"{MAX_SERVICE_NAME_LENGTH} characters is required."
+            )
+
     if field_errors:
         return None, error_response(
             code="validation_error",
@@ -190,6 +213,7 @@ def public_metadata(
         "target_name": metadata["target_name"],
         "dataset_sha256": metadata["dataset_sha256"],
         "decision_threshold": metadata["decision_threshold"],
+        "high_risk_threshold": metadata["high_risk_threshold"],
         "evaluation_metrics": metadata["evaluation_metrics"],
     }
 
@@ -197,11 +221,12 @@ def public_metadata(
 def risk_level(
     probability: float,
     threshold: float,
+    high_risk_threshold: float,
 ) -> str:
-    if probability >= threshold:
+    if probability >= high_risk_threshold:
         return "high"
 
-    if probability >= threshold / 2:
+    if probability >= threshold:
         return "medium"
 
     return "low"
@@ -253,6 +278,8 @@ def create_app(
                     "deployment_hour": 22,
                     "is_weekend": 1,
                     "team_experience_months": 18,
+                    "dependency_edits": 2,
+                    "service_name": "payment-service",
                 },
             }
         )
@@ -351,6 +378,11 @@ def create_app(
             if not math.isfinite(probability) or not 0.0 <= probability <= 1.0:
                 raise ValueError("Invalid model probability.")
 
+            explanation = explain_prediction(
+                current_runtime["model"],
+                input_frame,
+            )
+
         except Exception:
             app.logger.exception("Model inference failed.")
 
@@ -363,21 +395,31 @@ def create_app(
         metadata_payload = current_runtime["metadata"]
 
         threshold = float(metadata_payload["decision_threshold"])
+        high_risk_threshold = float(metadata_payload["high_risk_threshold"])
 
         prediction = int(probability >= threshold)
 
+        level = risk_level(probability, threshold, high_risk_threshold)
+
+        warnings = [
+            f"{name} was not sent; assumed {default}."
+            for name, default in OPTIONAL_FEATURE_DEFAULTS.items()
+            if name not in payload
+        ]
+
         return jsonify(
             {
-                "risk_level": risk_level(
-                    probability,
-                    threshold,
-                ),
+                "risk_level": level,
+                "explanation": explanation,
+                "policy": decide(level, payload.get("service_name")),
+                "warnings": warnings,
                 "failure_probability": round(
                     probability,
                     6,
                 ),
                 "prediction": prediction,
                 "decision_threshold": threshold,
+                "high_risk_threshold": high_risk_threshold,
                 "model_version": (metadata_payload["model_version"]),
             }
         )

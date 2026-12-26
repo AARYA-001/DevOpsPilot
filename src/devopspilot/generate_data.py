@@ -18,6 +18,7 @@ EXPECTED_COLUMNS = [
     "deployment_hour",
     "is_weekend",
     "team_experience_months",
+    "dependency_edits",
     "deployment_failed",
 ]
 
@@ -137,8 +138,16 @@ def generate_dataset(
         (files_changed >= 30) & (test_coverage_percent < 70.0)
     ).astype(int)
 
+    # Drawn after the other features so their seeded values do not change.
+    dependency_edits = np.clip(
+        rng.poisson(lam=1.0, size=n_rows),
+        0,
+        50,
+    ).astype(int)
+
     risk_score = (
-        -2.50
+        -2.75
+        + 0.25 * dependency_edits
         + 0.018 * (files_changed - 20)
         + 0.0006 * (lines_added - 500)
         + 0.0008 * (lines_deleted - 250)
@@ -171,6 +180,7 @@ def generate_dataset(
             "deployment_hour": deployment_hour,
             "is_weekend": is_weekend,
             "team_experience_months": team_experience_months,
+            "dependency_edits": dependency_edits,
             "deployment_failed": deployment_failed,
         },
         columns=EXPECTED_COLUMNS,

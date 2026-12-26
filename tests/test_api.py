@@ -9,6 +9,8 @@ from devopspilot.generate_data import (
     generate_dataset,
 )
 from devopspilot.train import (
+    DECISION_THRESHOLD,
+    HIGH_RISK_THRESHOLD,
     build_candidate_models,
     build_metadata,
     evaluate_model,
@@ -167,7 +169,9 @@ def test_valid_prediction(
 
     assert payload["prediction"] in {0, 1}
 
-    assert payload["decision_threshold"] == 0.5
+    assert payload["decision_threshold"] == DECISION_THRESHOLD
+    assert payload["high_risk_threshold"] == HIGH_RISK_THRESHOLD
+    assert (payload["prediction"] == 0) == (payload["risk_level"] == "low")
 
 
 def test_predict_rejects_wrong_content_type(
@@ -352,3 +356,50 @@ def test_health_stays_up_when_model_is_missing(
         ).status_code
         == 503
     )
+
+
+def test_predict_accepts_old_payload_and_says_what_was_assumed(
+    client,
+    valid_payload,
+) -> None:
+    payload = client.post("/predict", json=valid_payload).get_json()
+
+    assert payload["warnings"] == ["dependency_edits was not sent; assumed 0."]
+    assert payload["policy"]["service_critical"] is None
+    assert payload["policy"]["action"] != "approve"
+    assert payload["explanation"]["factors"]
+
+
+def test_predict_with_new_fields(
+    client,
+    valid_payload,
+) -> None:
+    request_body = valid_payload | {
+        "dependency_edits": 4,
+        "service_name": "payment-service",
+    }
+
+    payload = client.post("/predict", json=request_body).get_json()
+
+    assert payload["warnings"] == []
+    assert payload["policy"]["service_critical"] is True
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("dependency_edits", -1),
+        ("dependency_edits", None),
+        ("service_name", ""),
+        ("service_name", 7),
+    ],
+)
+def test_predict_rejects_bad_new_fields(
+    client,
+    valid_payload,
+    field,
+    value,
+) -> None:
+    response = client.post("/predict", json=valid_payload | {field: value})
+
+    assert response.status_code == 422

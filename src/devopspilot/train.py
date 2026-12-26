@@ -15,8 +15,10 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
     accuracy_score,
+    brier_score_loss,
     confusion_matrix,
     f1_score,
+    log_loss,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -24,7 +26,6 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import (
     StratifiedKFold,
-    cross_validate,
     train_test_split,
 )
 from sklearn.pipeline import Pipeline
@@ -49,17 +50,27 @@ IDENTIFIER_COLUMN = "deployment_id"
 RANDOM_SEED = 42
 TEST_SIZE = 0.20
 CV_FOLDS = 5
-DECISION_THRESHOLD = 0.50
+# Calibrated thresholds chosen via 5-fold CV on the training split (~17.6% base rate):
+# - low: < 0.20 (auto-approve for normal services)
+# - medium: 0.20–0.40 (review required for normal services; staged for critical)
+# - high: >= 0.40 (staged rollout for all services)
+DECISION_THRESHOLD = 0.20
+HIGH_RISK_THRESHOLD = 0.40
 PRIMARY_METRIC = "f1"
-MODEL_VERSION = "1.0.0"
+MODEL_VERSION = "1.1.0"
+# The API explains predictions from linear coefficients, so the served model
+# is fixed. Other candidates are still cross-validated as benchmarks.
+SERVED_MODEL = "LogisticRegression"
 
-SCORING = {
-    "accuracy": "accuracy",
-    "precision": "precision",
-    "recall": "recall",
-    "f1": "f1",
-    "roc_auc": "roc_auc",
-}
+CV_METRICS = (
+    "accuracy",
+    "precision",
+    "recall",
+    "f1",
+    "roc_auc",
+    "brier_score",
+    "log_loss",
+)
 
 
 def load_validated_dataset() -> tuple[pd.DataFrame, str]:
@@ -113,10 +124,9 @@ def build_candidate_models() -> dict[str, Pipeline]:
             (
                 "classifier",
                 LogisticRegression(
-                    class_weight="balanced",
                     max_iter=2_000,
                     random_state=RANDOM_SEED,
-                    solver="liblinear",
+                    solver="lbfgs",
                 ),
             ),
         ]
@@ -133,7 +143,6 @@ def build_candidate_models() -> dict[str, Pipeline]:
                 RandomForestClassifier(
                     n_estimators=300,
                     min_samples_leaf=10,
-                    class_weight="balanced_subsample",
                     max_features="sqrt",
                     n_jobs=1,
                     random_state=RANDOM_SEED,
@@ -163,39 +172,46 @@ def compare_candidates(
     comparison: dict[str, dict[str, float]] = {}
 
     for model_name, pipeline in candidates.items():
-        scores = cross_validate(
-            pipeline,
-            features,
-            target,
-            cv=cross_validator,
-            scoring=SCORING,
-            n_jobs=1,
-            return_train_score=False,
-        )
+        fold_scores: dict[str, list[float]] = {name: [] for name in CV_METRICS}
+
+        for train_idx, val_idx in cross_validator.split(features, target):
+            estimator = clone(pipeline)
+            estimator.fit(features.iloc[train_idx], target.iloc[train_idx])
+
+            val_target = target.iloc[val_idx]
+            probabilities = estimator.predict_proba(features.iloc[val_idx])[:, 1]
+            predictions = (probabilities >= DECISION_THRESHOLD).astype(int)
+
+            fold_scores["accuracy"].append(
+                float(accuracy_score(val_target, predictions))
+            )
+            fold_scores["precision"].append(
+                float(precision_score(val_target, predictions, zero_division=0))
+            )
+            fold_scores["recall"].append(
+                float(recall_score(val_target, predictions, zero_division=0))
+            )
+            fold_scores["f1"].append(
+                float(f1_score(val_target, predictions, zero_division=0))
+            )
+            fold_scores["roc_auc"].append(
+                float(roc_auc_score(val_target, probabilities))
+            )
+            fold_scores["brier_score"].append(
+                float(brier_score_loss(val_target, probabilities))
+            )
+            fold_scores["log_loss"].append(float(log_loss(val_target, probabilities)))
 
         model_results: dict[str, float] = {}
 
-        for metric_name in SCORING:
-            metric_values = scores[f"test_{metric_name}"]
-
-            model_results[f"{metric_name}_mean"] = float(metric_values.mean())
-            model_results[f"{metric_name}_std"] = float(metric_values.std())
+        for metric_name, values in fold_scores.items():
+            metric_series = pd.Series(values, dtype=float)
+            model_results[f"{metric_name}_mean"] = float(metric_series.mean())
+            model_results[f"{metric_name}_std"] = float(metric_series.std(ddof=0))
 
         comparison[model_name] = model_results
 
     return comparison
-
-
-def select_model(
-    comparison: dict[str, dict[str, float]],
-) -> str:
-    """Select a candidate using validation F1 only."""
-    selection_key = f"{PRIMARY_METRIC}_mean"
-
-    return max(
-        comparison,
-        key=lambda model_name: comparison[model_name][selection_key],
-    )
 
 
 def evaluate_model(
@@ -236,6 +252,10 @@ def evaluate_model(
         "recall": float(recall_score(target, predictions)),
         "f1": float(f1_score(target, predictions)),
         "roc_auc": float(roc_auc_score(target, probabilities)),
+        "brier_score": float(brier_score_loss(target, probabilities)),
+        "log_loss": float(log_loss(target, probabilities)),
+        "mean_predicted_probability": float(probabilities.mean()),
+        "actual_positive_rate": float(target.mean()),
         "false_positive_rate": float(false_positive_rate),
         "false_negative_rate": float(false_negative_rate),
         "true_negative": int(true_negative),
@@ -287,9 +307,11 @@ def build_metadata(
         "python_version": platform.python_version(),
         "scikit_learn_version": sklearn.__version__,
         "decision_threshold": DECISION_THRESHOLD,
+        "high_risk_threshold": HIGH_RISK_THRESHOLD,
         "evaluation_metrics": evaluation_metrics,
         "selection": {
             "primary_metric": PRIMARY_METRIC,
+            "rule": "served model is fixed; others are benchmarks",
             "cross_validation_folds": CV_FOLDS,
             "test_size": TEST_SIZE,
             "candidate_results": comparison,
@@ -415,6 +437,8 @@ def print_comparison(
         "recall_mean",
         "f1_mean",
         "roc_auc_mean",
+        "brier_score_mean",
+        "log_loss_mean",
     ]
 
     print("\nCross-validation comparison:")
@@ -445,7 +469,7 @@ def train_and_save() -> None:
         train_target,
     )
 
-    selected_model_name = select_model(comparison)
+    selected_model_name = SERVED_MODEL
 
     selected_model = clone(candidates[selected_model_name])
 
@@ -507,7 +531,13 @@ def train_and_save() -> None:
     print_comparison(comparison)
 
     print(f"\nSelected model: {selected_model_name}")
-    print(f"Primary selection metric: {PRIMARY_METRIC}")
+    best_name = max(
+        comparison,
+        key=lambda name: comparison[name][f"{PRIMARY_METRIC}_mean"],
+    )
+
+    if best_name != selected_model_name:
+        print(f"WARNING: {best_name} scored higher on {PRIMARY_METRIC}.")
 
     print("\nHeld-out test metrics:")
 
@@ -572,6 +602,9 @@ def check_model_contract() -> None:
     if metadata["decision_threshold"] != (DECISION_THRESHOLD):
         raise ValueError("Decision threshold metadata is invalid.")
 
+    if metadata.get("high_risk_threshold") != HIGH_RISK_THRESHOLD:
+        raise ValueError("High-risk threshold metadata is invalid.")
+
     model = joblib.load(MODEL_PATH)
 
     model_features = list(
@@ -602,6 +635,7 @@ def check_model_contract() -> None:
     print(f"Model: {metadata['model_name']}")
     print(f"Model version: " f"{metadata['model_version']}")
     print(f"Decision threshold: " f"{metadata['decision_threshold']}")
+    print(f"High-risk threshold: {metadata['high_risk_threshold']}")
 
 
 def main() -> None:

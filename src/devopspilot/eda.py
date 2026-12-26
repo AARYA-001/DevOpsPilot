@@ -16,6 +16,7 @@ FEATURE_COLUMNS = [
     "deployment_hour",
     "is_weekend",
     "team_experience_months",
+    "dependency_edits",
 ]
 
 
