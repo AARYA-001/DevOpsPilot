@@ -12,6 +12,8 @@ from devopspilot.train import build_candidate_models, split_features_target
     ("level", "service", "action"),
     [
         ("low", "docs-site", "approve"),
+        ("low", "devopspilot", "approve"),
+        ("low", "DevOpsPilot", "approve"),
         ("medium", "docs-site", "require_review"),
         ("high", "docs-site", "staged_rollout"),
         ("low", "payment-service", "require_review"),
