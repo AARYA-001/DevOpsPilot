@@ -23,6 +23,7 @@ EXPECTED_COLUMNS = [
     "deployment_hour",
     "is_weekend",
     "team_experience_months",
+    "dependency_edits",
     "deployment_failed",
 ]
 
@@ -35,6 +36,7 @@ INTEGER_COLUMNS = [
     "deployment_hour",
     "is_weekend",
     "team_experience_months",
+    "dependency_edits",
     "deployment_failed",
 ]
 
@@ -48,6 +50,7 @@ RANGE_RULES = {
     "deployment_hour": (0, 23),
     "is_weekend": (0, 1),
     "team_experience_months": (1, 120),
+    "dependency_edits": (0, 50),
     "deployment_failed": (0, 1),
 }
 

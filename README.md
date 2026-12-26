@@ -37,7 +37,7 @@ Post-deployment outcomes (`rollback_status`, outage duration, incident counts) a
 | Build artifact | `artifacts/devopspilot_model.joblib` serialized pipeline |
 | Build metadata | `artifacts/metadata.json` with SHA-256 dataset lineage |
 | Unit & integration tests | `pytest` suites for data contracts, determinism, and API errors |
-| Configuration schema | Strict 9-feature contract (`RANGE_RULES` & type checks) |
+| Configuration schema | 10-feature contract (9 required, `dependency_edits` optional) (`RANGE_RULES` & type checks) |
 | Container image | Multi-stage, non-root Gunicorn runtime (`devopspilot:1.0.0`) |
 | CI quality gates | Format (`black`), lint (`ruff`), coverage, Hadolint, and Trivy |
 
@@ -202,7 +202,7 @@ cec3a2c941a1385a9a4b953d1bd9996d6481d739ea624dcff9fb09a8253ab755
 
 Two candidates are compared via 5-fold `StratifiedKFold` on the 80% training partition (`4,000` rows) using **F1** as the selection metric. The winning pipeline is evaluated once on the held-out 20% test partition (`1,000` rows) at `decision_threshold = 0.50`.
 
-**Selected Model:** `LogisticRegression` (v`1.0.0`)
+**Selected Model:** `LogisticRegression` (v`1.1.0`, fixed so predictions can be explained)
 
 | Held-Out Metric | Score | Confusion Matrix Breakdown | Count |
 |---|---:|---|---:|
@@ -292,6 +292,24 @@ Requests with missing fields, wrong types (including booleans for integer/float 
 | `503` | `model_unavailable` | Model or metadata missing/invalid on `/metadata` or `/predict` |
 
 </details>
+
+---
+
+### Optional fields, explanations and release rules
+
+- `dependency_edits` (integer, `0–50`) is a model input. If omitted it is assumed `0` and listed in `warnings`.
+- `service_name` is used only by the release rules. Edit the service list in `src/devopspilot/policy.py`.
+- `explanation` gives log-odds effects compared with the average training record. They are not percentages or causes.
+- `policy.action` is advice (`approve`, `require_review`, `staged_rollout`). The API does not block releases.
+- `failure_probability` comes from a class-weighted model on synthetic data. It is a score, not a real-world failure rate.
+
+| Model risk | Normal service | Critical service |
+|---|---|---|
+| low | approve | require_review |
+| medium | require_review | staged_rollout |
+| high | staged_rollout | staged_rollout |
+
+A missing or unknown service is never approved automatically.
 
 ---
 

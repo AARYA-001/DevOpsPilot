@@ -134,7 +134,7 @@ def test_model_training_is_deterministic() -> None:
 def test_feature_contract_excludes_identifier_and_target() -> None:
     assert "deployment_id" not in FEATURE_COLUMNS
     assert TARGET_COLUMN not in FEATURE_COLUMNS
-    assert len(FEATURE_COLUMNS) == 9
+    assert len(FEATURE_COLUMNS) == 10
 
 
 def test_pipeline_can_be_persisted_and_loaded(

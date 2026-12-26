@@ -52,6 +52,7 @@ FEATURE_COLUMNS = [
     "deployment_hour",
     "is_weekend",
     "team_experience_months",
+    "dependency_edits",
 ]
 
 TARGET_COLUMN = "deployment_failed"
@@ -62,7 +63,10 @@ TEST_SIZE = 0.20
 CV_FOLDS = 5
 DECISION_THRESHOLD = 0.50
 PRIMARY_METRIC = "f1"
-MODEL_VERSION = "1.0.0"
+MODEL_VERSION = "1.1.0"
+# The API explains predictions from linear coefficients, so the served model
+# is fixed. Other candidates are still cross-validated as benchmarks.
+SERVED_MODEL = "LogisticRegression"
 
 SCORING = {
     "accuracy": "accuracy",
@@ -197,18 +201,6 @@ def compare_candidates(
     return comparison
 
 
-def select_model(
-    comparison: dict[str, dict[str, float]],
-) -> str:
-    """Select a candidate using validation F1 only."""
-    selection_key = f"{PRIMARY_METRIC}_mean"
-
-    return max(
-        comparison,
-        key=lambda model_name: comparison[model_name][selection_key],
-    )
-
-
 def evaluate_model(
     model: Pipeline,
     features: pd.DataFrame,
@@ -301,6 +293,7 @@ def build_metadata(
         "evaluation_metrics": evaluation_metrics,
         "selection": {
             "primary_metric": PRIMARY_METRIC,
+            "rule": "served model is fixed; others are benchmarks",
             "cross_validation_folds": CV_FOLDS,
             "test_size": TEST_SIZE,
             "candidate_results": comparison,
@@ -456,7 +449,7 @@ def train_and_save() -> None:
         train_target,
     )
 
-    selected_model_name = select_model(comparison)
+    selected_model_name = SERVED_MODEL
 
     selected_model = clone(candidates[selected_model_name])
 
@@ -518,7 +511,13 @@ def train_and_save() -> None:
     print_comparison(comparison)
 
     print(f"\nSelected model: {selected_model_name}")
-    print(f"Primary selection metric: {PRIMARY_METRIC}")
+    best_name = max(
+        comparison,
+        key=lambda name: comparison[name][f"{PRIMARY_METRIC}_mean"],
+    )
+
+    if best_name != selected_model_name:
+        print(f"WARNING: {best_name} scored higher on {PRIMARY_METRIC}.")
 
     print("\nHeld-out test metrics:")
 
