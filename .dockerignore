@@ -1,0 +1,13 @@
+**
+
+!Dockerfile
+!.dockerignore
+!requirements-runtime.lock.txt
+
+!src
+!src/devopspilot
+!src/devopspilot/**
+
+!artifacts
+!artifacts/devopspilot_model.joblib
+!artifacts/metadata.json
