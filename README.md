@@ -19,6 +19,8 @@
 
 > [!IMPORTANT]
 > **Synthetic Data Notice:** DevOpsPilot currently uses a deterministic synthetic dataset (`5,000` rows, `seed=42`). Evaluation metrics verify that the engineering pipeline works end-to-end and recovers encoded relationships—they must not be interpreted as real-world production accuracy or used as an autonomous release gate.
+>
+> **Demo only:** nothing is deployed and no real release outcomes are recorded. The pull request risk report is advice from a separate 6-feature model; it does not approve or block anything.
 
 ## ✨ Overview
 
