@@ -411,7 +411,11 @@ def create_app(
             {
                 "risk_level": level,
                 "explanation": explanation,
-                "policy": decide(level, payload.get("service_name")),
+                "policy": decide(
+                    level,
+                    payload.get("service_name"),
+                    normalized["failed_tests"],
+                ),
                 "warnings": warnings,
                 "failure_probability": round(
                     probability,

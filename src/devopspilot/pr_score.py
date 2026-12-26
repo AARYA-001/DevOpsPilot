@@ -356,7 +356,7 @@ def score_pr(
     level = risk_level(probability, DECISION_THRESHOLD, HIGH_RISK_THRESHOLD)
     prediction = int(probability >= DECISION_THRESHOLD)
     explanation = explain_prediction(model, input_frame)
-    policy = decide(level, service_name)
+    policy = decide(level, service_name, typed_raw["failed_tests"])
 
     # A demo score must not read as permission to release.
     if policy["action"] == "approve":

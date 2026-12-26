@@ -20,7 +20,11 @@ DECISIONS = {
 }
 
 
-def decide(risk_level: str, service_name: str | None) -> dict[str, Any]:
+def decide(
+    risk_level: str,
+    service_name: str | None,
+    failed_tests: int,
+) -> dict[str, Any]:
     """Return the release action and the reasons for it."""
     name = service_name.strip().lower() if service_name else None
     critical = SERVICES.get(name)  # None means unknown.
@@ -37,5 +41,13 @@ def decide(risk_level: str, service_name: str | None) -> dict[str, Any]:
 
     if action == "staged_rollout":
         reasons.append("Get a human review, then release gradually.")
+
+    # A hard rule: failed tests override the model score and service type.
+    if failed_tests > 0:
+        action = "block"
+        reasons = [
+            f"Model risk level is {risk_level}.",
+            f"{failed_tests} failed test(s). Fix them before release.",
+        ]
 
     return {"action": action, "service_critical": critical, "reasons": reasons}

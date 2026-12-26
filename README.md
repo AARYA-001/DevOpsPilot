@@ -271,19 +271,18 @@ Served via the Flask application factory (`devopspilot.app:create_app()`) and Gu
     ]
   },
   "policy": {
-    "action": "staged_rollout",
+    "action": "block",
     "service_critical": true,
     "reasons": [
       "Model risk level is high.",
-      "payment-service is a critical service.",
-      "Get a human review, then release gradually."
+      "2 failed test(s). Fix them before release."
     ]
   },
   "warnings": []
 }
 ```
 
-> **Risk Tiers:** `high` when `probability >= high_risk_threshold` (`0.40`), `medium` when `probability >= decision_threshold` (`0.20`), and `low` otherwise. Note: `prediction = 1` now starts at `0.20` (previously `0.50`). On the held-out test set, normal services see `69.4%` `approve`, `23.0%` `require_review`, and `7.6%` `staged_rollout` (with `39.8%` of failures scoring `low` and auto-approved on normal services); critical services still require human review or staged rollout `100%` of the time (`69.4%` review, `30.6%` staged).
+> **Risk Tiers:** `high` when `probability >= high_risk_threshold` (`0.40`), `medium` when `probability >= decision_threshold` (`0.20`), and `low` otherwise. Note: `prediction = 1` now starts at `0.20` (previously `0.50`). On the held-out test set, normal services see `69.4%` `approve`, `23.0%` `require_review`, and `7.6%` `staged_rollout` (with `39.8%` of failures scoring `low` and auto-approved on normal services); critical services still require human review or staged rollout `100%` of the time (`69.4%` review, `30.6%` staged). These shares are for releases with no failed tests; any failed test returns `block`.
 
 <details>
 <summary><strong>🛡️ Input Validation & Error Contract (4xx / 5xx)</strong></summary>
@@ -324,7 +323,7 @@ Requests with missing fields, wrong types (including booleans for integer/float 
 - `dependency_edits` (integer, `0–50`) is a model input. If omitted it is assumed `0` and listed in `warnings`.
 - `service_name` is used only by the release rules. Edit the service list in `src/devopspilot/policy.py`.
 - `explanation` gives log-odds effects compared with the average training record. They are not percentages or causes.
-- `policy.action` is advice (`approve`, `require_review`, `staged_rollout`). The API does not block releases.
+- `policy.action` is advice (`approve`, `require_review`, `staged_rollout`, `block`). The API cannot stop a release.
 - `failure_probability` comes from an unweighted, calibrated `LogisticRegression` model on synthetic data (`mean_predicted_probability` matches the ~`17.6%` dataset rate). Do not interpret it as real-world production failure probability.
 
 | Model risk | Normal service | Critical service |
@@ -334,6 +333,8 @@ Requests with missing fields, wrong types (including booleans for integer/float 
 | high | staged_rollout | staged_rollout |
 
 A missing or unknown service is never approved automatically.
+
+If `failed_tests` is above `0`, the action is always `block`, whatever the score or service. This is still advice: the API cannot stop a release.
 
 ---
 

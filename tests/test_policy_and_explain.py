@@ -26,7 +26,7 @@ from devopspilot.train import build_candidate_models, split_features_target
     ],
 )
 def test_release_rules(level, service, action) -> None:
-    assert decide(level, service)["action"] == action
+    assert decide(level, service, failed_tests=0)["action"] == action
 
 
 def test_explanation_adds_up_to_model_probability() -> None:
@@ -43,3 +43,9 @@ def test_explanation_adds_up_to_model_probability() -> None:
         assert 1 / (1 + math.exp(-log_odds)) == pytest.approx(
             model.predict_proba(frame)[0, 1], abs=1e-5
         )
+
+
+@pytest.mark.parametrize("level", ["low", "medium", "high"])
+@pytest.mark.parametrize("service", ["docs-site", "payment-service", None])
+def test_failed_tests_always_block(level, service) -> None:
+    assert decide(level, service, failed_tests=1)["action"] == "block"
