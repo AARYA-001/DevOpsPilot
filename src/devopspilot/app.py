@@ -82,10 +82,11 @@ def load_runtime(
             )
 
         decision_threshold = float(metadata["decision_threshold"])
+        high_risk_threshold = float(metadata["high_risk_threshold"])
 
-        if not 0.0 <= decision_threshold <= 1.0:
+        if not 0.0 <= decision_threshold <= high_risk_threshold <= 1.0:
             raise ValueError(
-                "Decision threshold is outside the valid probability range."
+                "Risk thresholds are outside the valid ordered probability range."
             )
 
         return {
@@ -213,6 +214,7 @@ def public_metadata(
         "target_name": metadata["target_name"],
         "dataset_sha256": metadata["dataset_sha256"],
         "decision_threshold": metadata["decision_threshold"],
+        "high_risk_threshold": metadata["high_risk_threshold"],
         "evaluation_metrics": metadata["evaluation_metrics"],
     }
 
@@ -220,11 +222,12 @@ def public_metadata(
 def risk_level(
     probability: float,
     threshold: float,
+    high_risk_threshold: float,
 ) -> str:
-    if probability >= threshold:
+    if probability >= high_risk_threshold:
         return "high"
 
-    if probability >= threshold / 2:
+    if probability >= threshold:
         return "medium"
 
     return "low"
@@ -393,10 +396,11 @@ def create_app(
         metadata_payload = current_runtime["metadata"]
 
         threshold = float(metadata_payload["decision_threshold"])
+        high_risk_threshold = float(metadata_payload["high_risk_threshold"])
 
         prediction = int(probability >= threshold)
 
-        level = risk_level(probability, threshold)
+        level = risk_level(probability, threshold, high_risk_threshold)
 
         warnings = [
             f"{name} was not sent; assumed {default}."
@@ -416,6 +420,7 @@ def create_app(
                 ),
                 "prediction": prediction,
                 "decision_threshold": threshold,
+                "high_risk_threshold": high_risk_threshold,
                 "model_version": (metadata_payload["model_version"]),
             }
         )

@@ -9,6 +9,8 @@ from devopspilot.generate_data import (
     generate_dataset,
 )
 from devopspilot.train import (
+    DECISION_THRESHOLD,
+    HIGH_RISK_THRESHOLD,
     build_candidate_models,
     build_metadata,
     evaluate_model,
@@ -167,7 +169,9 @@ def test_valid_prediction(
 
     assert payload["prediction"] in {0, 1}
 
-    assert payload["decision_threshold"] == 0.5
+    assert payload["decision_threshold"] == DECISION_THRESHOLD
+    assert payload["high_risk_threshold"] == HIGH_RISK_THRESHOLD
+    assert (payload["prediction"] == 0) == (payload["risk_level"] == "low")
 
 
 def test_predict_rejects_wrong_content_type(

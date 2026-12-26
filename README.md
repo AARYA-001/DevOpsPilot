@@ -178,7 +178,7 @@ flowchart TD
 The generator (`src/devopspilot/generate_data.py`) produces `5,000` deterministic synthetic deployment records (`seed=42`) with dataset SHA-256:
 
 ```text
-cec3a2c941a1385a9a4b953d1bd9996d6481d739ea624dcff9fb09a8253ab755
+5bfb2337072739351b309dcd8d08f56f461eaa1fd17ebf3ae1d0e18e54b2cb4b
 ```
 
 | Feature | Type | Allowed Range | Description |
@@ -192,6 +192,7 @@ cec3a2c941a1385a9a4b953d1bd9996d6481d739ea624dcff9fb09a8253ab755
 | `deployment_hour` | `integer` | `0–23` | Scheduled deployment hour (UTC/local) |
 | `is_weekend` | `integer` | `0–1` | Weekend release indicator (`0` or `1`) |
 | `team_experience_months` | `integer` | `1–120` | Team tenure in months |
+| `dependency_edits` | `integer` | `0–50` | Optional dependency changes (defaults to `0` if omitted) |
 
 - **Identifier (`deployment_id`):** Format `dep-00001`–`dep-05000`; validated for uniqueness and **excluded** from model features.
 - **Target (`deployment_failed`):** Binary (`0` = succeeded, `1` = failed), constrained to an overall failure balance between `10%` and `40%`.
@@ -200,18 +201,19 @@ cec3a2c941a1385a9a4b953d1bd9996d6481d739ea624dcff9fb09a8253ab755
 
 ## 📊 Model Training & Evaluation
 
-Two candidates are compared via 5-fold `StratifiedKFold` on the 80% training partition (`4,000` rows) using **F1** as the selection metric. The winning pipeline is evaluated once on the held-out 20% test partition (`1,000` rows) at `decision_threshold = 0.50`.
+Two candidates are compared via 5-fold `StratifiedKFold` on the 80% training partition (`4,000` rows) using **F1** (at `decision_threshold = 0.20`) alongside Brier score and log loss. The unweighted `LogisticRegression` pipeline is evaluated once on the held-out 20% test partition (`1,000` rows) with calibrated thresholds (`decision_threshold = 0.20`, `high_risk_threshold = 0.40`).
 
-**Selected Model:** `LogisticRegression` (v`1.1.0`, fixed so predictions can be explained)
+**Selected Model:** `LogisticRegression` (v`1.1.0`, unweighted, fixed so predictions can be explained)
 
 | Held-Out Metric | Score | Confusion Matrix Breakdown | Count |
 |---|---:|---|---:|
-| **Accuracy** | `0.6830` | **True Negative (TN)** | `569` |
-| **Precision** | `0.3098` | **False Positive (FP)** | `254` |
-| **Recall** | `0.6441` | **False Negative (FN)** | `63` |
-| **F1 Score** | `0.4183` | **True Positive (TP)** | `114` |
-| **ROC-AUC** | `0.7240` | **False Positive Rate** | `0.3086` |
-| — | — | **False Negative Rate** | `0.3559` |
+| **Accuracy** | `0.7300` | **True Negative (TN)** | `624` |
+| **Precision** | `0.3464` | **False Positive (FP)** | `200` |
+| **Recall** | `0.6023` | **False Negative (FN)** | `70` |
+| **F1 Score** | `0.4398` | **True Positive (TP)** | `106` |
+| **ROC-AUC** | `0.7636` | **False Positive Rate** | `0.2427` |
+| **Brier Score** | `0.1213` | **False Negative Rate** | `0.3977` |
+| **Log Loss** | `0.3922` | **Mean Predicted Prob.** | `0.1757` (`0.1760` actual) |
 
 > Running `make eda` and `make train` saves distribution charts, a correlation heatmap, confusion matrix, and ROC curve plots into `reports/figures/`.
 
@@ -243,7 +245,9 @@ Served via the Flask application factory (`devopspilot.app:create_app()`) and Gu
   "previous_deployment_failures": 1,
   "deployment_hour": 22,
   "is_weekend": 1,
-  "team_experience_months": 18
+  "team_experience_months": 18,
+  "dependency_edits": 2,
+  "service_name": "payment-service"
 }
 ```
 
@@ -251,15 +255,33 @@ Served via the Flask application factory (`devopspilot.app:create_app()`) and Gu
 
 ```json
 {
-  "decision_threshold": 0.5,
-  "failure_probability": 0.771679,
-  "model_version": "1.0.0",
+  "decision_threshold": 0.2,
+  "high_risk_threshold": 0.4,
+  "failure_probability": 0.531837,
+  "model_version": "1.1.0",
   "prediction": 1,
-  "risk_level": "high"
+  "risk_level": "high",
+  "explanation": {
+    "unit": "log_odds",
+    "baseline": -1.784854,
+    "factors": [
+      {"feature": "is_weekend", "value": 1, "contribution": 0.455931, "effect": "raises_risk"}
+    ]
+  },
+  "policy": {
+    "action": "staged_rollout",
+    "service_critical": true,
+    "reasons": [
+      "Model risk level is high.",
+      "payment-service is a critical service.",
+      "Get a human review, then release gradually."
+    ]
+  },
+  "warnings": []
 }
 ```
 
-> **Risk Tiers:** `high` when `probability >= threshold` (`0.50`), `medium` when `probability >= threshold / 2` (`0.25`), and `low` otherwise.
+> **Risk Tiers:** `high` when `probability >= high_risk_threshold` (`0.40`), `medium` when `probability >= decision_threshold` (`0.20`), and `low` otherwise. Note: `prediction = 1` now starts at `0.20` (previously `0.50`). On the held-out test set, normal services see `69.4%` `approve`, `23.0%` `require_review`, and `7.6%` `staged_rollout` (with `39.8%` of failures scoring `low` and auto-approved on normal services); critical services still require human review or staged rollout `100%` of the time (`69.4%` review, `30.6%` staged).
 
 <details>
 <summary><strong>🛡️ Input Validation & Error Contract (4xx / 5xx)</strong></summary>
@@ -301,7 +323,7 @@ Requests with missing fields, wrong types (including booleans for integer/float 
 - `service_name` is used only by the release rules. Edit the service list in `src/devopspilot/policy.py`.
 - `explanation` gives log-odds effects compared with the average training record. They are not percentages or causes.
 - `policy.action` is advice (`approve`, `require_review`, `staged_rollout`). The API does not block releases.
-- `failure_probability` comes from a class-weighted model on synthetic data. It is a score, not a real-world failure rate.
+- `failure_probability` comes from an unweighted, calibrated `LogisticRegression` model on synthetic data (`mean_predicted_probability` matches the ~`17.6%` dataset rate). Do not interpret it as real-world production failure probability.
 
 | Model risk | Normal service | Critical service |
 |---|---|---|

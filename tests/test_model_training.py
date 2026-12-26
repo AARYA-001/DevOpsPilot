@@ -13,6 +13,7 @@ from devopspilot.generate_data import (
 from devopspilot.train import (
     DECISION_THRESHOLD,
     FEATURE_COLUMNS,
+    HIGH_RISK_THRESHOLD,
     TARGET_COLUMN,
     build_candidate_models,
     build_metadata,
@@ -213,6 +214,7 @@ def test_metadata_structure(
         "python_version",
         "scikit_learn_version",
         "decision_threshold",
+        "high_risk_threshold",
         "evaluation_metrics",
         "selection",
     }
@@ -220,6 +222,7 @@ def test_metadata_structure(
     assert required_keys.issubset(metadata)
 
     assert metadata["decision_threshold"] == DECISION_THRESHOLD
+    assert metadata["high_risk_threshold"] == HIGH_RISK_THRESHOLD
 
 
 def test_metadata_connects_to_dataset_hash(
@@ -262,3 +265,14 @@ def test_model_quality_is_reasonable(
     assert metrics["roc_auc"] >= 0.60
     assert metrics["recall"] >= 0.40
     assert metrics["f1"] >= 0.30
+
+
+def test_probabilities_are_calibrated(
+    trained_logistic_bundle,
+) -> None:
+    metrics = trained_logistic_bundle["metrics"]
+    base_rate = metrics["actual_positive_rate"]
+    always_guess_brier = base_rate * (1.0 - base_rate)
+
+    assert abs(metrics["mean_predicted_probability"] - base_rate) <= 0.03
+    assert metrics["brier_score"] < always_guess_brier
