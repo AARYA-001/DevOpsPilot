@@ -10,8 +10,7 @@ from werkzeug.exceptions import BadRequest
 
 from devopspilot.explain import explain_prediction
 from devopspilot.policy import decide
-from devopspilot.train import FEATURE_COLUMNS
-from devopspilot.validate_data import RANGE_RULES
+from devopspilot.validate_data import FEATURE_COLUMNS, RANGE_RULES
 
 DEFAULT_MODEL_PATH = Path("artifacts/devopspilot_model.joblib")
 DEFAULT_METADATA_PATH = Path("artifacts/metadata.json")

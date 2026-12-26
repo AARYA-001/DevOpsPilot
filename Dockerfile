@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM python:3.13.15-slim-bookworm AS builder
+FROM python:3.13.18-slim-bookworm AS builder
 
 ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
@@ -15,7 +15,7 @@ RUN python -m pip install \
     && python -m pip uninstall --yes pip setuptools wheel
 
 
-FROM python:3.13.15-slim-bookworm AS runtime
+FROM python:3.13.18-slim-bookworm AS runtime
 
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
