@@ -31,6 +31,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from devopspilot.validate_data import (
+    FEATURE_COLUMNS,
     RANGE_RULES,
     sha256_file,
     validate_dataframe,
@@ -41,18 +42,6 @@ MODEL_PATH = Path("artifacts/devopspilot_model.joblib")
 METADATA_PATH = Path("artifacts/metadata.json")
 METRICS_PATH = Path("reports/metrics.json")
 FIGURE_DIR = Path("reports/figures")
-
-FEATURE_COLUMNS = [
-    "files_changed",
-    "lines_added",
-    "lines_deleted",
-    "test_coverage_percent",
-    "failed_tests",
-    "previous_deployment_failures",
-    "deployment_hour",
-    "is_weekend",
-    "team_experience_months",
-]
 
 TARGET_COLUMN = "deployment_failed"
 IDENTIFIER_COLUMN = "deployment_id"

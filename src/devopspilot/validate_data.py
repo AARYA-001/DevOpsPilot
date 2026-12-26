@@ -12,8 +12,7 @@ from pandas.api.types import (
 DATA_PATH = Path("data/raw/deployments.csv")
 EXPECTED_ROW_COUNT = 5_000
 
-EXPECTED_COLUMNS = [
-    "deployment_id",
+FEATURE_COLUMNS = [
     "files_changed",
     "lines_added",
     "lines_deleted",
@@ -23,6 +22,11 @@ EXPECTED_COLUMNS = [
     "deployment_hour",
     "is_weekend",
     "team_experience_months",
+]
+
+EXPECTED_COLUMNS = [
+    "deployment_id",
+    *FEATURE_COLUMNS,
     "deployment_failed",
 ]
 
