@@ -383,6 +383,7 @@ def test_predict_with_new_fields(
 
     assert payload["warnings"] == []
     assert payload["policy"]["service_critical"] is True
+    assert payload["policy"]["action"] == "block"
 
 
 @pytest.mark.parametrize(
