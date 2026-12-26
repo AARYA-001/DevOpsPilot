@@ -358,6 +358,10 @@ def score_pr(
     explanation = explain_prediction(model, input_frame)
     policy = decide(level, service_name)
 
+    # A demo score must not read as permission to release.
+    if policy["action"] == "approve":
+        policy = policy | {"action": "no extra review flagged"}
+
     return {
         "status": "scored",
         "advice_only": True,

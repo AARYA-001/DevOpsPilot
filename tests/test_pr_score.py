@@ -134,7 +134,7 @@ def test_score_pr_accepts_extreme_values_and_approves_low_risk_devopspilot(
     assert report["raw_features"]["lines_added"] == 0
     assert report["model_features"]["lines_added"] == 1
     assert report["risk_level"] == "low"
-    assert report["policy"]["action"] == "approve"
+    assert report["policy"]["action"] == "no extra review flagged"
     assert report["policy"]["service_critical"] is False
     assert any("lines_added=0" in w for w in report["warnings"])
     assert "DevOpsPilot PR Risk Advice" in format_markdown_summary(report)
